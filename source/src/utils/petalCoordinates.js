@@ -77,6 +77,11 @@ export function buildFlower(entries, { seed = 11, density = 1 } = {}) {
   }
 
   /* ------------------------------------------------ leaves ---- */
+  // the leaves speak only these languages; the rest of the flower keeps all of them
+  const LEAF_LANGS = ['Japanese', 'Chinese (Simplified)', 'Russian', 'English', 'Uzbek']
+  const leafEntries = entries.filter((e) => LEAF_LANGS.includes(e.lang))
+  const allPicker = ctx.picker
+  if (leafEntries.length) ctx.picker = new Picker(leafEntries, rng32(seed + 101))
   const leaves = [
     { t: 0.24, az: 205, L: 2.3, W: 0.66, elev: [80, 26], droop: [4, 46], fold: [1.2, 0.34], twist: 0.35 },
     { t: 0.43, az: 28, L: 2.0, W: 0.58, elev: [82, 30], droop: [4, 42], fold: [1.2, 0.3], twist: -0.4 },
@@ -137,6 +142,7 @@ export function buildFlower(entries, { seed = 11, density = 1 } = {}) {
       layLine(ctx, { S, line: (t) => [t, side * 0.985], t0: 0.03, t1: 0.985, hScale: () => 0.045, gap: 0.12, decorate: deco('edge') })
     }
   })
+  ctx.picker = allPicker
 
   /* ------------------------------------------------ head: shared petal guide ---- */
   // Rose petal outline: narrow claw at the base, broad rounded top.

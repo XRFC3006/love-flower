@@ -32,7 +32,7 @@ export class Picker {
     this.bag.push(...b)
   }
   next(maxAspect = Infinity) {
-    if (this.bag.length < 24) this.refill()
+    while (this.bag.length < 24) this.refill()
     for (let i = 0; i < 24; i++) {
       if (this.bag[i].aspect <= maxAspect) return this.bag.splice(i, 1)[0]
     }
