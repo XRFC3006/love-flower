@@ -482,7 +482,7 @@ function listen(on) {
 muteButton.onclick = () => listen(!sound.on);
 hint.onclick = () => listen(true);
 playButton.onclick = () => play(!playing);
-$("again").onclick = () => { time = 0; dragX = dragY = 0; zoom = 1; play(true); };
+$("again").onclick = () => { sound.cue(); time = 0; dragX = dragY = 0; zoom = 1; play(true); };
 codeButton.onclick = () => {
   const off = document.body.classList.toggle("nocode");
   codeButton.textContent = off ? "Show code" : "Hide code";
@@ -506,14 +506,14 @@ function tick(ms) {
   }
   last = ms;
   if (playing) { time = (time + dt) % LOOP; clock += dt; }
+  time = sound.lead(time, playing);
   if (!held && playing) { const ease = Math.exp(-dt * 0.35); dragX *= ease; dragY *= ease; zoom = zoom ** ease; }
   frame(time, clock, dt);
   read(time);
-  sound.hush(!playing || !sound.on);
-  if (playing) sound.follow(time, { wind: windAt(time), storm: stormAt(time), strikes: STRIKES });
   requestAnimationFrame(tick);
 }
 canvas.addEventListener("webglcontextlost", e => e.preventDefault());
 canvas.addEventListener("webglcontextrestored", () => location.reload());
-window.lily = { seek(t) { time = t % LOOP; clock = t; play(false); frame(time, clock, 1); read(time); } };
+sound.prepare({ wind: windAt, storm: stormAt, strikes: STRIKES }).catch(() => { muteButton.hidden = hint.hidden = true; });
+window.lily = { seek(t) { sound.cue(); time = t % LOOP; clock = t; play(false); frame(time, clock, 1); read(time); } };
 requestAnimationFrame(tick);

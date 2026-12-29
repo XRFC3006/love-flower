@@ -7,6 +7,6 @@ The code scrolling under the flowers is the page's own source.
 - Drag to look around, pinch or scroll to zoom. Keys: **space** pause, **R** replay, **C** hide the code, **M** sound.
 - `index.html` is the complete, self-contained page with no libraries. It opens in any browser with WebGL 2.
 - `src/lily.js` holds the field, the camera and the timing. The words, the share of gold words, the number of flowers and lightning times are at the top, under "change these".
-- `src/sound.js` makes all the sound in the browser: the tune, drums, wind, rain, thunder and crickets. The tune is a list of notes at the top. Browsers only allow sound after a tap.
+- `src/sound.js` makes all the sound in the browser: the tune, bell, drums, wind, rain and thunder. It is mixed once when the page opens, then played as one loop that the picture follows. The tune is a list of notes at the top. Browsers only allow sound after a tap.
 - `src/lily.glsl` holds the shapes and light of the petals, stems, sky and rain.
 - After a change, run `python3 build.py` to rebuild `index.html`.
