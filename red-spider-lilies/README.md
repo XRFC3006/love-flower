@@ -2,6 +2,8 @@
 
 A 3D field of red spider lilies (higanbana) under a red moon, drawn entirely with "I love you" in 20 languages. A storm tears the petals away, the bare stems sink, and the field blooms again. One life lasts 26 seconds and loops.
 
+Tap **Tap for sound** and the button itself turns into a butterfly and joins the others in the field.
+
 The code scrolling under the flowers is the page's own source.
 
 - Drag to look around, pinch or scroll to zoom. Keys: **space** pause, **R** replay, **C** hide the code, **M** sound.

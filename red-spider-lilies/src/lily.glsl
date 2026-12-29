@@ -11,6 +11,24 @@ const float TEAR = 8.4, SINK = 12.2, REST = 14.2, SPROUT = 14.2, OPEN = 16.4;
 const vec3 GALE = vec3(0.96, 0.10, 0.26);
 const vec3 UP = vec3(0.0, 1.0, 0.0);
 
+// The guest is the butterfly that used to be a button.
+uniform vec3 guestFrom, guestRight, guestUp;   // where the button was, facing you
+uniform float guestAge, guestSize;             // seconds since it took off (-1: still a button)
+const float FLIGHT = 4.6;
+float eased(float a) { a = clamp(a / FLIGHT, 0.0, 1.0); return a * a * a * (a * (a * 6.0 - 15.0) + 10.0); }
+vec3 orbit(vec4 r, float when) {
+  float a = when * (0.32 + 0.2 * r.x) + r.y * 6.283;
+  return vec3(sin(a) * (0.9 + 2.0 * r.z), 1.75 + 0.5 * r.w + 0.22 * sin(a * 3.1), cos(a * 1.3) * 1.1 - 0.9);
+}
+const vec4 GUEST = vec4(0.35, 0.52, 0.08, 0.55);
+vec3 guestPath(float age) {                    // one long curl, out of the glass and into the field
+  float e = eased(age), curl = sin(3.14159 * e);
+  vec3 p = mix(guestFrom, orbit(GUEST, clock + age - guestAge), e);
+  float reach = distance(guestFrom, p);
+  return p + curl * curl * reach * (guestUp * 0.16 * cos(e * 5.0) + guestRight * 0.26 * sin(e * 6.283))
+           + 0.02 * smoothstep(0.0, 1.5, age) * guestUp * sin(age * 5.2) * (0.3 + e);
+}
+
 // === plant
 // A red spider lily has no leaves when it blooms: bare stem, then fire.
 layout(location=0) in vec2 aP;      // across (-1..1), along (0..1)
@@ -314,7 +332,7 @@ layout(location=0) in vec4 aS;      // place, random
 uniform float sparkScale, embers;
 out float vA; flat out int vStar;
 void main() {
-  bool star = aS.w < 1.0;
+  bool star = aS.w < 1.0, dust = aS.w >= 2.0;
   vec3 p = aS.xyz; float r = fract(aS.w);
   if (star) {
     p = eye + p * 40.0;
@@ -326,7 +344,14 @@ void main() {
     vA = embers * sin(3.1416 * life);
     gl_PointSize = sparkScale * 30.0 * (0.3 + 0.5 * r) / max(0.8, distance(eye, p));
   }
-  vStar = star ? 1 : 0;
+  if (dust) {                                  // gold shaken from the guest's wings
+    float born = aS.x * (FLIGHT + 0.8), old = guestAge - born;
+    p = guestPath(born) + (aS.y - 0.5) * 0.10 * guestRight * (0.4 + old) + (aS.z - 0.5) * 0.08 * guestUp - UP * 0.05 * old * old;
+    float live = guestAge < 0.0 || old < 0.0 ? 0.0 : smoothstep(0.0, 0.12, old) * exp(-old * 1.7);
+    vA = live * (0.65 + 0.35 * sin(old * 9.0 + r * 40.0)) * 1.5;
+    gl_PointSize = live < 0.004 ? 0.0 : sparkScale * clamp(20.0 * (0.4 + r) / max(0.35, distance(eye, p)), 5.0, 30.0);
+  }
+  vStar = star ? 1 : dust ? 2 : 0;
   gl_Position = VP * vec4(p, 1.0);
 }
 
@@ -337,7 +362,7 @@ void main() {
   vec2 p = gl_PointCoord * 2.0 - 1.0;
   float core = exp(-dot(p, p) * (vStar == 1 ? 40.0 : 7.0));
   float rays = vStar == 1 ? (exp(-abs(p.x) * 26.0) + exp(-abs(p.y) * 26.0)) * max(0.0, 1.0 - length(p)) * 0.8 : 0.0;
-  vec3 c = vStar == 1 ? vec3(1.0, 0.90, 0.86) : vec3(1.0, 0.36, 0.14);
+  vec3 c = vStar == 1 ? vec3(1.0, 0.90, 0.86) : vStar == 2 ? vec3(1.0, 0.72, 0.28) : vec3(1.0, 0.36, 0.14);
   frag = vec4(c * (core + rays) * vA, 0.0);
 }
 
@@ -375,24 +400,40 @@ void main() { frag = vec4(vec3(0.88, 0.92, 1.0) * glow, 0.0); }
 layout(location=0) in vec2 aP;
 layout(location=1) in vec4 aR;
 uniform float calm;
-out vec2 vW; out vec2 vUv; out vec3 vPos;
+out vec2 vW; out vec2 vUv; out vec3 vPos; out float vNear;
 void main() {
-  float a = clock * (0.32 + 0.2 * aR.x) + aR.y * 6.283;
-  vec3 c = vec3(sin(a) * (0.9 + 2.0 * aR.z), 1.75 + 0.5 * aR.w + 0.22 * sin(a * 3.1), cos(a * 1.3) * 1.1 - 0.9);
+  bool guest = gl_InstanceID == 0;
+  vec4 r = guest ? GUEST : aR;
+  float a = clock * (0.32 + 0.2 * r.x) + r.y * 6.283;
+  vec3 c = orbit(r, clock);
   vec3 go = normalize(vec3(cos(a), 0.25 * cos(a * 3.1), -sin(a * 1.3)));
   vec3 side = normalize(cross(go, UP)), top = cross(side, go);
-  float flap = 0.35 + 0.95 * sin(clock * (11.0 + 4.0 * aR.x) + aR.y * 40.0);
+  float flap = 0.35 + 0.95 * sin(clock * (11.0 + 4.0 * r.x) + r.y * 40.0);
   float w = 0.105 * calm;
+  vNear = 1.0;
+  if (guest) {
+    float e = eased(guestAge), turn = smoothstep(0.02, 0.55, e);
+    c = guestPath(guestAge);
+    vec3 ahead_ = guestPath(guestAge + 0.05) - c;
+    vec3 way = normalize(mix(guestUp, normalize(ahead_ + 0.25 * length(ahead_) * UP + 1e-5), turn * 0.85));
+    side = normalize(mix(guestRight, normalize(cross(way, UP) + 1e-4), turn));
+    side = normalize(side - way * dot(side, way));
+    go = way; top = cross(side, go);
+    float t = max(guestAge, 0.0), own = 0.62 * (1.0 - cos(t * 5.0 + 0.55 * min(t * t, 16.0)));   // slow, then quick
+    flap = mix(own, flap, smoothstep(0.75, 1.0, e));
+    w = guestAge < 0.0 ? 0.0 : mix(guestSize, 0.105 * mix(1.0, calm, smoothstep(0.92, 1.0, e)), e);
+    vNear = smoothstep(0.1, 0.8, e);
+  }
   vec3 wing = side * sign(aP.x) * cos(flap) + top * sin(flap);
   vec3 p = c + (wing * abs(aP.x) + go * (aP.y * 2.0 - 1.0)) * w;
   vW = vec2(abs(aP.x), aP.y * 2.0 - 1.0);
-  vUv = vec2(aR.x * 3.0 + aP.x * w / 0.022 / 64.0, (floor(aR.y * 32.0) + aP.y * 2.0 * w / 0.022) / 32.0);
+  vUv = vec2(r.x * 3.0 + aP.x * 0.105 / 0.022 / 64.0, (floor(r.y * 32.0) - aP.y * 2.0 * 0.105 / 0.022) / 32.0);
   vPos = p;
   gl_Position = VP * vec4(p, 1.0);
 }
 
 // === moth.frag
-in vec2 vW; in vec2 vUv; in vec3 vPos;
+in vec2 vW; in vec2 vUv; in vec3 vPos; in float vNear;
 out vec4 frag;
 void main() {
   float fore = length((vW - vec2(0.50, 0.38)) * vec2(1.0, 1.55) * mat2(0.86, -0.5, 0.5, 0.86));
@@ -401,7 +442,7 @@ void main() {
   if (d > 0.52 || vW.x < 0.015) discard;
   vec2 t = ink(vUv);
   vec3 c = vec3(1.0, 0.70, 0.20) * mix(1.0, 0.30, smoothstep(0.38, 0.52, d));
-  frag = vec4(haze(c * (0.28 + 0.95 * t.r), vPos), blurOf(vPos));
+  frag = vec4(haze(c * (0.28 + 0.95 * t.r) * mix(1.25, 1.0, vNear), vPos), blurOf(vPos) * vNear);
 }
 
 // === blur.frag

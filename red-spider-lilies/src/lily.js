@@ -30,6 +30,7 @@ const PATH = [
 ];
 
 // ---- small tools ----
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const $ = id => document.getElementById(id);
 const canvas = $("sky");
 const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, preserveDrawingBuffer: true });
@@ -224,6 +225,7 @@ for (let i = 0; i < 150; i++) {
   const x = between(-4, 4), z = between(-5, 1);
   sparks.push(x, hill(x, z), z, 1 + rnd() * 0.99);
 }
+for (let i = 0; i < 90; i++) sparks.push(rnd(), rnd(), rnd(), 2 + rnd() * 0.99);     // the guest's gold dust
 const drawSparks = plain(sparks, 4, gl.POINTS);
 const four = n => Array.from({ length: n }, () => [rnd(), rnd(), rnd(), rnd()]);
 const drawRain = copies(paper(1, 1), four(620), 1);
@@ -320,6 +322,74 @@ function camera(t) {
   return { eye, right, up, ahead, m, tanY, dist };
 }
 
+// ---- the button that becomes a butterfly ----
+const hint = $("hint"), wings = $("wings");
+const WINGSPAN = 92;                 // on the glass, in pixels
+const guest = {
+  age: -1, x: 80, y: 36, called: false,
+  // Hold it still against the glass at first: the shader carries it from there.
+  seenBy(cam) {
+    const box = canvas.getBoundingClientRect(), deep = 0.42, px = 2 * deep * cam.tanY / box.height;
+    const right = (this.x - box.left - box.width / 2) * px, up = (box.top + box.height / 2 - this.y) * px;
+    return {
+      guestFrom: cam.eye.map((e, i) => e + cam.ahead[i] * deep + cam.right[i] * right + cam.up[i] * up),
+      guestRight: cam.right, guestUp: cam.up, guestAge: this.age, guestSize: WINGSPAN / 2 * px,
+    };
+  },
+  // Walk round a shape and note how far out its edge is, so any two shapes can blend.
+  outline(inside) {
+    const points = [];
+    for (let i = 0; i < 180; i++) {
+      const a = i / 180 * 2 * Math.PI, x = Math.cos(a), y = Math.sin(a);
+      let r = 110;
+      while (r > 5 && !inside(Math.abs(x * r), -y * r)) r -= 0.5;
+      points.push([x * r, y * r]);
+    }
+    return points;
+  },
+  async wake() {
+    if (this.called) return;
+    this.called = true;
+    const box = hint.getBoundingClientRect();
+    if (still || !wings.animate || !box.width) { hint.hidden = true; this.age = 99; return; }
+    this.x = box.left + box.width / 2; this.y = box.top + box.height / 2;
+    const w = box.width / 2, h = box.height / 2, s = WINGSPAN / 2;
+    const pill = this.outline((x, y) => Math.hypot(Math.max(0, x - (w - h)), y) <= h);
+    const moth = this.outline((x, y) => {
+      x /= s; y /= s;
+      return Math.min(Math.hypot(x - 0.50, (y - 0.38) * 1.55), Math.hypot((x - 0.32) * 1.35, (y + 0.40) * 1.1) + 0.03) <= 0.52;
+    });
+    // blend by hand, with the wing tips leading and the waist following
+    const blend = k => "polygon(" + pill.map(([x, y], i) => {
+      const [u, v] = moth[i], late = 0.22 * (1 - Math.min(1, Math.hypot(u, v) / s));
+      let t = clamp((k - late) / (1 - 0.22), 0, 1);
+      t = 1 - Math.exp(-5.2 * t) * Math.cos(5.6 * t) * (1 - t);         // a soft spring
+      return `${(100 + x + (u - x) * t).toFixed(1)}px ${(100 + y + (v - y) * t).toFixed(1)}px`;
+    }).join() + ")";
+    const steps = Array.from({ length: 41 }, (_, i) => ({ clipPath: blend(i / 40) }));
+    wings.style.left = this.x - 100 + "px"; wings.style.top = this.y - 100 + "px";
+    wings.hidden = false; hint.hidden = true;
+    const [paper, label, love] = [wings.firstElementChild, ...wings.firstElementChild.children];
+    const act = (what, frames, duration, delay = 0, easing = "ease-in-out") =>
+      what.animate(frames, { duration, delay, easing, fill: "both" });
+    act(paper, steps, 1050, 0, "linear");
+    act(paper, { backgroundColor: ["#1a0509", "#8a4a1c", "#5b4712"] }, 700);
+    act(label, { opacity: [1, 0], letterSpacing: ["0px", "4px"], filter: ["blur(0px)", "blur(4px)"] }, 420);
+    act(love, { opacity: [0, 1] }, 560, 180);
+    act(wings, { filter: ["drop-shadow(0 0 1px #ff5a3a)", "drop-shadow(0 0 14px #ffc04a)", "drop-shadow(0 0 7px #ffc04a99)"] }, 1100);
+    // it peels off the glass, away from the edge of the screen
+    const dx = Math.max(0, 84 - this.x) + 6, dy = Math.max(0, 74 - this.y) + 4;
+    act(wings, { transform: ["translate(0px,0px)", `translate(${dx}px,${dy}px)`] }, 1500, 120, "cubic-bezier(.45,0,.25,1)");
+    this.x += dx; this.y += dy;
+    // one slow first beat, opening flat exactly as the real one takes over
+    await act(paper, { transform: ["scaleX(1)", "scaleX(0.36)", "scaleX(1)"] }, 860, 820).finished;
+    this.age = 0;
+    await act(wings, { opacity: [1, 0] }, 220, 30, "linear").finished;
+    wings.hidden = true;
+  },
+};
+wings.querySelector("p").textContent = (LOVE.join(" ") + " ").repeat(3);
+
 // ---- one frame ----
 let now = null;
 function use(prog, extra) {
@@ -358,6 +428,7 @@ function frame(T, clock, dt) {
     embers: smooth(12.6, 14.4, T) * (1 - smooth(18.0, 21.0, T)),
     calm: 1 - smooth(5.6, 6.8, T) + smooth(19.5, 21.5, T),
     words: { tex: words, unit: 0 },
+    ...guest.seenBy(cam),
   };
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, film.ms);
@@ -381,7 +452,7 @@ function frame(T, clock, dt) {
     use(strand, { kind: 0 }); d.stems();
     use(strand, { kind: 1 }); d.stalks();
   }
-  if (now.calm > 0.01) { use(moth); drawMoths(); }
+  if (now.calm > 0.01 || guest.age >= 0) { use(moth); drawMoths(); }
   use(grass); drawGrass();
   use(ground); drawSoil();
 
@@ -468,15 +539,14 @@ for (const up of ["pointerup", "pointercancel"])
 canvas.addEventListener("wheel", e => { e.preventDefault(); zoom = clamp(zoom * Math.exp(e.deltaY * 0.001), 0.55, 2.2); }, { passive: false });
 
 // ---- time ----
-const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let time = still ? 5 : 0, clock = 0, last = 0, playing = !still, slow = 0, count = 0;
 const playButton = $("play"), codeButton = $("code");
 function play(on) { playing = on; playButton.textContent = on ? "Pause" : "Play"; }
-const muteButton = $("mute"), hint = $("hint");
+const muteButton = $("mute");
 function listen(on) {
   sound.turn(on);
   muteButton.textContent = on ? "Mute" : "Unmute";
-  hint.hidden = true;
+  if (on) guest.wake();
   if (on && !playing) play(true);
 }
 muteButton.onclick = () => listen(!sound.on);
@@ -504,6 +574,7 @@ function tick(ms) {
     if (slow / count > 27 && quality > 0.45) quality *= 0.82;
     slow = count = 0;
   }
+  if (guest.age >= 0) guest.age += dt;
   last = ms;
   if (playing) { time = (time + dt) % LOOP; clock += dt; }
   time = sound.lead(time, playing);
