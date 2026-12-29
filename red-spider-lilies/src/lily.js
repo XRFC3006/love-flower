@@ -342,14 +342,16 @@ function pass(to, from, dx, dy) {
   use(blur, { src: { tex: from.t, unit: 1 }, dir: [dx / to.w, dy / to.h] });
   drawScreen();
 }
+const stormAt = T => smooth(6.0, 8.2, T) * (1 - smooth(11.6, 14.0, T));
+const windAt = T => 0.02 + 0.92 * smooth(6.6, 8.9, T) * (1 - smooth(11.0, 13.2, T));
 function frame(T, clock, dt) {
   load();
   const cam = camera(T);
   const strike = STRIKES.map(s => T < s ? 0 : Math.exp(-(T - s) * 5.5) * (0.65 + 0.35 * Math.sin((T - s) * 70)));
-  const storm = smooth(6.0, 8.2, T) * (1 - smooth(11.6, 14.0, T));
+  const storm = stormAt(T);
   now = {
     VP: cam.m, eye: cam.eye, T, clock, storm,
-    wind: 0.02 + 0.92 * smooth(6.6, 8.9, T) * (1 - smooth(11.0, 13.2, T)),
+    wind: windAt(T),
     flash: Math.max(...strike),
     focus: Math.max(0.4, cam.dist - 0.16),
     aperture: clamp(1.5 * Math.exp(-(cam.dist - 1) * 0.75), 0.10, 2.0),
@@ -414,7 +416,7 @@ function frame(T, clock, dt) {
 const KEYWORD = /^(const|let|function|return|for|if|else|while|of|in|new|throw|continue|break|uniform|out|void|layout|flat|struct|discard|bool|int|float|vec2|vec3|vec4|mat2|mat4|precision|highp|sampler2D)$/;
 const TOKEN = /(\/\/.*)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)|(\b\d+\.?\d*\b)|([A-Za-z_$][\w$]*)|([<>&])/g;
 const escape_ = s => s.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
-const script = ["lily.js", "lily.glsl"].flatMap(file =>
+const script = ["lily.js", "sound.js", "lily.glsl"].flatMap(file =>
   $(file).textContent.trim().split("\n").map((text, i) => ({
     file, html: `<i>${i + 1}</i>` + text.replace(TOKEN, (m, note, str, num, name) =>
       note ? `<em>${escape_(m)}</em>` : str ? `<q>${escape_(m)}</q>` : num ? `<b>${m}</b>`
@@ -470,6 +472,15 @@ const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let time = still ? 5 : 0, clock = 0, last = 0, playing = !still, slow = 0, count = 0;
 const playButton = $("play"), codeButton = $("code");
 function play(on) { playing = on; playButton.textContent = on ? "Pause" : "Play"; }
+const muteButton = $("mute"), hint = $("hint");
+function listen(on) {
+  sound.turn(on);
+  muteButton.textContent = on ? "Mute" : "Unmute";
+  hint.hidden = true;
+  if (on && !playing) play(true);
+}
+muteButton.onclick = () => listen(!sound.on);
+hint.onclick = () => listen(true);
 playButton.onclick = () => play(!playing);
 $("again").onclick = () => { time = 0; dragX = dragY = 0; zoom = 1; play(true); };
 codeButton.onclick = () => {
@@ -481,6 +492,7 @@ addEventListener("keydown", e => {
   if (e.key === " ") { e.preventDefault(); play(!playing); }
   if (e.key === "r") $("again").click();
   if (e.key === "c") codeButton.click();
+  if (e.key === "m") muteButton.click();
 });
 play(playing);
 
@@ -497,6 +509,8 @@ function tick(ms) {
   if (!held && playing) { const ease = Math.exp(-dt * 0.35); dragX *= ease; dragY *= ease; zoom = zoom ** ease; }
   frame(time, clock, dt);
   read(time);
+  sound.hush(!playing || !sound.on);
+  if (playing) sound.follow(time, { wind: windAt(time), storm: stormAt(time), strikes: STRIKES });
   requestAnimationFrame(tick);
 }
 canvas.addEventListener("webglcontextlost", e => e.preventDefault());
