@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Red spider lilies</title>
+<meta name="claude:search" content="A looping 3D animation of a field of red spider lilies (higanbana, Lycoris radiata) under a red moon, where every petal, stem, blade of grass and cloud is made of the words I love you in twenty languages. A storm with rain and lightning tears the petals away, the stems sink, and the field blooms again. The page's own source code scrolls beneath. Drag to look around, pinch to zoom.">
+<meta name="theme-color" content="#050204">
+<style>
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:#050204;color:#f3e6e4;color-scheme:dark;font:13px/19px ui-monospace,Menlo,Consolas,"Droid Sans Mono",monospace;
+  display:grid;grid-template:minmax(0,2fr) minmax(0,1fr)/minmax(0,1fr);height:100vh;height:100dvh;overflow:hidden}
+#sky{width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline-offset:-3px}
+#sky:active{cursor:grabbing}
+#panel{display:flex;flex-direction:column;border-top:1px solid #3a1018;background:#050204}
+#bar{display:flex;align-items:center;padding:0 6px 0 16px;flex:none}
+#file{font-weight:700;margin-right:auto}
+button{font:inherit;color:#d9a7a4;background:none;border:0;min-height:44px;padding:0 10px;cursor:pointer;border-radius:6px}
+button:hover{color:#fff}
+button:focus-visible{outline:2px solid #ff4a40;outline-offset:-4px}
+#text{flex:1;overflow:hidden;-webkit-mask:linear-gradient(#0000,#000 14%,#000 78%,#0000);mask:linear-gradient(#0000,#000 14%,#000 78%,#0000)}
+#lines{will-change:transform}
+#lines div{height:19px;white-space:pre;overflow:hidden}
+#lines i{display:inline-block;width:46px;padding-right:14px;text-align:right;color:#7d5a5c;font-style:normal}
+#lines em{color:#9a7f80;font-style:normal}#lines q{color:#ffb3a3;quotes:none}#lines b{color:#ffcf6b;font-weight:400}#lines u{color:#ff5a55;text-decoration:none}
+.nocode{grid-template-rows:minmax(0,1fr) 45px}.nocode #text,.nocode #file{display:none}.nocode #bar{justify-content:flex-end}
+#sorry{display:none;position:fixed;inset:0;place-content:center;padding:24px;text-align:center;font-size:16px;line-height:1.5}
+.nogl #sorry{display:grid}.nogl #sky,.nogl #panel{visibility:hidden}
+@media(min-width:900px) and (min-aspect-ratio:1/1){
+  body{grid-template:minmax(0,1fr)/minmax(0,1fr) minmax(0,440px)}
+  #panel{border-top:0;border-left:1px solid #3a1018}
+  .nocode{grid-template:minmax(0,1fr) 45px/minmax(0,1fr)}.nocode #panel{border-left:0;border-top:1px solid #3a1018}
+}
+</style>
+</head>
+<body>
+<canvas id="sky" role="img" aria-label="A field of red spider lilies made of the words I love you in twenty languages. A storm strips them and they bloom again."></canvas>
+<section id="panel" aria-label="Source code and controls">
+  <div id="bar"><span id="file">lily.js</span><button id="again">Replay</button><button id="play">Pause</button><button id="code">Hide code</button></div>
+  <div id="text" aria-hidden="true"><div id="lines"></div></div>
+</section>
+<p id="sorry">This animation needs WebGL 2, which this browser has turned off or doesn't support.</p>
+<script type="text/plain" id="lily.glsl">
+/*GLSL*/
+</script>
+<script id="lily.js">
+/*JS*/
+</script>
+</body>
+</html>
