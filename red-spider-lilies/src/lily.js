@@ -78,11 +78,13 @@ const petal  = program("petal.vert",  "petal.frag",  true);
 const strand = program("strand.vert", "strand.frag", true);
 const grass  = program("grass.vert",  "grass.frag");
 const ground = program("ground.vert", "ground.frag");
+const clouds = program("screen.vert", "clouds.frag");
 const sky    = program("screen.vert", "sky.frag");
 const spark  = program("spark.vert",  "spark.frag");
 const rain   = program("rain.vert",   "rain.frag");
 const bolt   = program("bolt.vert",   "bolt.frag");
 const moth   = program("moth.vert",   "moth.frag");
+const keep   = program("moth.vert",   "mothfocus.frag");
 const blur   = program("screen.vert", "blur.frag");
 const lens   = program("screen.vert", "lens.frag");
 
@@ -155,9 +157,9 @@ function copies(shape, rows, vec4s) {
   }
   buffer(shape.ix, gl.ELEMENT_ARRAY_BUFFER);
   gl.bindVertexArray(null);
-  return () => {
+  return (share = 1) => {
     gl.bindVertexArray(vao);
-    gl.drawElementsInstanced(gl.TRIANGLES, shape.ix.length, gl.UNSIGNED_SHORT, 0, rows.length);
+    gl.drawElementsInstanced(gl.TRIANGLES, shape.ix.length, gl.UNSIGNED_SHORT, 0, Math.ceil(rows.length * share));
   };
 }
 function plain(data, width, mode) {
@@ -183,10 +185,9 @@ for (let tries = 0; lilies.length < LILIES && tries < 20000; tries++) {
 }
 lilies.sort((a, b) => b.z - a.z);
 
-const near = { petals: [], whiskers: [], stalks: [], stems: [] };
-const far  = { petals: [], whiskers: [], stalks: [], stems: [] };
+const [hero, near, far] = [0, 1, 2].map(() => ({ petals: [], whiskers: [], stalks: [], stems: [] }));
 for (const l of lilies) {
-  const to = l.z > -1.7 ? near : far;
+  const to = l.x === 0 && l.z === 0 ? hero : l.z > -2.2 ? near : far;
   const me = [l.x, hill(l.x, l.z) - 0.02, l.z, l.h, l.phase, l.late, l.big, rnd()];
   to.stems.push(me);
   const florets = l.h > 1.3 ? 7 : 6, turn = rnd() * 6.283;
@@ -197,11 +198,11 @@ for (const l of lilies) {
     for (let k = 0; k < 7; k++) to.whiskers.push([...me, az, up, roll + 0.5 + k * 0.8976, rnd()]);
   }
 }
-const draw = [near, far].map((f, i) => ({
-  petals:   copies(paper(i ? 2 : 6, i ? 11 : 26), f.petals, 3),
-  whiskers: copies(paper(1, i ? 12 : 28), f.whiskers, 3),
+const draw = [hero, near, far].map((f, i) => ({          // the further away, the simpler the paper
+  petals:   copies(paper([6, 4, 2][i], [28, 15, 9][i]), f.petals, 3),
+  whiskers: copies(paper(1, [30, 16, 9][i]), f.whiskers, 3),
   stalks:   copies(paper(1, 2), f.stalks, 3),
-  stems:    copies(paper(i ? 1 : 4, i ? 8 : 20), f.stems.map(s => [...s, 0, 0, 0, rnd()]), 3),
+  stems:    copies(paper([4, 2, 1][i], [20, 12, 7][i]), f.stems.map(s => [...s, 0, 0, 0, rnd()]), 3),
 }));
 
 const blades = Array.from({ length: GRASS }, () => {
@@ -229,7 +230,7 @@ for (let i = 0; i < 90; i++) sparks.push(rnd(), rnd(), rnd(), 2 + rnd() * 0.99);
 const drawSparks = plain(sparks, 4, gl.POINTS);
 const four = n => Array.from({ length: n }, () => [rnd(), rnd(), rnd(), rnd()]);
 const drawRain = copies(paper(1, 1), four(620), 1);
-const drawMoths = copies(paper(2, 1), four(9), 1);
+const drawMoths = copies(paper(2, 1), four(8), 1), drawGuest = copies(paper(2, 1), four(1), 1);
 
 // Lightning is a random walk downhill that sometimes changes its mind.
 function lightning(x, z) {
@@ -279,7 +280,10 @@ function load() {
   });
   const small = n => target(Math.max(1, W / n | 0), Math.max(1, H / n | 0));
   const sharp = target(W, H), a = [small(2), small(2)], b = [small(4), small(4)], c = [small(16), small(16)];
-  film = { ms, rb, sharp, a, b, c, all: [sharp, ...a, ...b, ...c] };
+  const cell = clamp(H / 92, 7, 20), night = target(Math.ceil(W / (cell * 0.55)), Math.ceil(H / cell));
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  film = { ms, rb, sharp, a, b, c, cell, night, all: [sharp, ...a, ...b, ...c, night] };
 }
 
 // ---- camera ----
@@ -323,72 +327,29 @@ function camera(t) {
 }
 
 // ---- the button that becomes a butterfly ----
-const hint = $("hint"), wings = $("wings");
-const WINGSPAN = 92;                 // on the glass, in pixels
+const hint = $("hint");
+const TAKEOFF = 1.35;                // seconds from the tap until it leaves the glass
 const guest = {
-  age: -1, x: 80, y: 36, called: false,
-  // Hold it still against the glass at first: the shader carries it from there.
+  age: -1, x: 80, y: 36,
+  // Hold it against the glass at first: the shader carries it from there.
   seenBy(cam) {
-    const box = canvas.getBoundingClientRect(), deep = 0.42, px = 2 * deep * cam.tanY / box.height;
-    const right = (this.x - box.left - box.width / 2) * px, up = (box.top + box.height / 2 - this.y) * px;
+    const box = canvas.getBoundingClientRect(), deep = 0.30, px = 2 * deep * cam.tanY / box.height;
+    const slip = smooth(0.1, 1.9, this.age);                 // it peels away from the screen's edge
+    const x = this.x + slip * (Math.max(0, 84 - this.x) + 6), y = this.y + slip * (Math.max(0, 74 - this.y) + 4);
+    const right = (x - box.left - box.width / 2) * px, up = (box.top + box.height / 2 - y) * px;
     return {
       guestFrom: cam.eye.map((e, i) => e + cam.ahead[i] * deep + cam.right[i] * right + cam.up[i] * up),
-      guestRight: cam.right, guestUp: cam.up, guestAge: this.age, guestSize: WINGSPAN / 2 * px,
+      guestRight: cam.right, guestUp: cam.up, guestForm: this.age, guestAge: this.age - TAKEOFF, guestSize: 46 * px,
     };
   },
-  // Walk round a shape and note how far out its edge is, so any two shapes can blend.
-  outline(inside) {
-    const points = [];
-    for (let i = 0; i < 180; i++) {
-      const a = i / 180 * 2 * Math.PI, x = Math.cos(a), y = Math.sin(a);
-      let r = 110;
-      while (r > 5 && !inside(Math.abs(x * r), -y * r)) r -= 0.5;
-      points.push([x * r, y * r]);
-    }
-    return points;
-  },
-  async wake() {
-    if (this.called) return;
-    this.called = true;
+  wake() {
+    if (this.age >= 0) return;
     const box = hint.getBoundingClientRect();
-    if (still || !wings.animate || !box.width) { hint.hidden = true; this.age = 99; return; }
     this.x = box.left + box.width / 2; this.y = box.top + box.height / 2;
-    const w = box.width / 2, h = box.height / 2, s = WINGSPAN / 2;
-    const pill = this.outline((x, y) => Math.hypot(Math.max(0, x - (w - h)), y) <= h);
-    const moth = this.outline((x, y) => {
-      x /= s; y /= s;
-      return Math.min(Math.hypot(x - 0.50, (y - 0.38) * 1.55), Math.hypot((x - 0.32) * 1.35, (y + 0.40) * 1.1) + 0.03) <= 0.52;
-    });
-    // blend by hand, with the wing tips leading and the waist following
-    const blend = k => "polygon(" + pill.map(([x, y], i) => {
-      const [u, v] = moth[i], late = 0.22 * (1 - Math.min(1, Math.hypot(u, v) / s));
-      let t = clamp((k - late) / (1 - 0.22), 0, 1);
-      t = 1 - Math.exp(-5.2 * t) * Math.cos(5.6 * t) * (1 - t);         // a soft spring
-      return `${(100 + x + (u - x) * t).toFixed(1)}px ${(100 + y + (v - y) * t).toFixed(1)}px`;
-    }).join() + ")";
-    const steps = Array.from({ length: 41 }, (_, i) => ({ clipPath: blend(i / 40) }));
-    wings.style.left = this.x - 100 + "px"; wings.style.top = this.y - 100 + "px";
-    wings.hidden = false; hint.hidden = true;
-    const [paper, label, love] = [wings.firstElementChild, ...wings.firstElementChild.children];
-    const act = (what, frames, duration, delay = 0, easing = "ease-in-out") =>
-      what.animate(frames, { duration, delay, easing, fill: "both" });
-    act(paper, steps, 1050, 0, "linear");
-    act(paper, { backgroundColor: ["#1a0509", "#8a4a1c", "#5b4712"] }, 700);
-    act(label, { opacity: [1, 0], letterSpacing: ["0px", "4px"], filter: ["blur(0px)", "blur(4px)"] }, 420);
-    act(love, { opacity: [0, 1] }, 560, 180);
-    act(wings, { filter: ["drop-shadow(0 0 1px #ff5a3a)", "drop-shadow(0 0 14px #ffc04a)", "drop-shadow(0 0 7px #ffc04a99)"] }, 1100);
-    // it peels off the glass, away from the edge of the screen
-    const dx = Math.max(0, 84 - this.x) + 6, dy = Math.max(0, 74 - this.y) + 4;
-    act(wings, { transform: ["translate(0px,0px)", `translate(${dx}px,${dy}px)`] }, 1500, 120, "cubic-bezier(.45,0,.25,1)");
-    this.x += dx; this.y += dy;
-    // one slow first beat, opening flat exactly as the real one takes over
-    await act(paper, { transform: ["scaleX(1)", "scaleX(0.36)", "scaleX(1)"] }, 860, 820).finished;
-    this.age = 0;
-    await act(wings, { opacity: [1, 0] }, 220, 30, "linear").finished;
-    wings.hidden = true;
+    this.age = still || !box.width ? 99 : 0;
+    hint.classList.add("gone");
   },
 };
-wings.querySelector("p").textContent = (LOVE.join(" ") + " ").repeat(3);
 
 // ---- one frame ----
 let now = null;
@@ -399,7 +360,7 @@ function use(prog, extra) {
     const v = all[name], at = prog.at[name];
     if (v === undefined) continue;
     if (name === "VP") gl.uniformMatrix4fv(at, false, v);
-    else if (name === "kind" || v.tex) gl.uniform1i(at, v.tex ? v.unit : v);
+    else if (name === "kind" || name === "solo" || v.tex) gl.uniform1i(at, v.tex ? v.unit : v);
     else if (v.length === 3) gl.uniform3fv(at, v);
     else if (v.length === 2) gl.uniform2fv(at, v);
     else gl.uniform1f(at, v);
@@ -431,13 +392,19 @@ function frame(T, clock, dt) {
     ...guest.seenBy(cam),
   };
 
+  const { night, cell } = film;
+  gl.disable(gl.BLEND);
+  gl.disable(gl.DEPTH_TEST);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, night.f);
+  gl.viewport(0, 0, night.w, night.h);
+  use(clouds, { size: [W, H], cell, right: cam.right, upward: cam.up, ahead: cam.ahead, moon: unit(MOON), tanY: cam.tanY });
+  drawScreen();
   gl.bindFramebuffer(gl.FRAMEBUFFER, film.ms);
   gl.viewport(0, 0, W, H);
-  gl.disable(gl.BLEND);
   gl.depthMask(true);
   gl.clear(gl.DEPTH_BUFFER_BIT);
   gl.disable(gl.DEPTH_TEST);
-  use(sky, { size: [W, H], cell: clamp(H / 92, 7, 20), right: cam.right, upward: cam.up, ahead: cam.ahead, moon: unit(MOON), tanY: cam.tanY });
+  use(sky, { clouds: { tex: night.t, unit: 1 }, size: [W, H], grid: [night.w, night.h], cell });
   drawScreen();
 
   gl.enable(gl.BLEND);
@@ -452,12 +419,20 @@ function frame(T, clock, dt) {
     use(strand, { kind: 0 }); d.stems();
     use(strand, { kind: 1 }); d.stalks();
   }
-  if (now.calm > 0.01 || guest.age >= 0) { use(moth); drawMoths(); }
-  use(grass); drawGrass();
+  if (now.calm > 0.01) { use(moth, { solo: 0 }); drawMoths(); }
+  use(grass); drawGrass(clamp(quality * 1.15, 0.6, 1));
   use(ground); drawSoil();
 
   gl.enable(gl.BLEND);
   gl.depthMask(false);
+  if (guest.age >= 0) {
+    gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+    use(moth, { solo: 1 }); drawGuest();
+    gl.disable(gl.BLEND); gl.colorMask(false, false, false, true);
+    use(keep, { solo: 1 }); drawGuest();
+    gl.colorMask(true, true, true, true); gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
+  }
   use(spark, { sparkScale: H / 640 }); drawSparks();
   if (storm > 0.01) { use(rain); drawRain(); }
   gl.disable(gl.BLEND);
@@ -475,11 +450,11 @@ function frame(T, clock, dt) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.viewport(0, 0, W, H);
   // in the storm each frame keeps a little of the last one, so petals streak
-  const keep = 0.62 * smooth(7.6, 9.0, T) * (1 - smooth(11.4, 12.6, T));
+  const linger = 0.62 * smooth(7.6, 9.0, T) * (1 - smooth(11.4, 12.6, T));
   gl.enable(gl.BLEND);
   gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ZERO);
   use(lens, { sharp: { tex: sharp.t, unit: 1 }, soft: { tex: a[0].t, unit: 2 }, softer: { tex: b[0].t, unit: 3 },
-              glow: { tex: c[0].t, unit: 4 }, fade: 1 - Math.pow(keep, dt * 60) * (keep > 0 ? 1 : 0) });
+              glow: { tex: c[0].t, unit: 4 }, fade: linger > 0 ? 1 - Math.pow(linger, dt * 60) : 1 });
   drawScreen();
 }
 
@@ -544,10 +519,10 @@ const playButton = $("play"), codeButton = $("code");
 function play(on) { playing = on; playButton.textContent = on ? "Pause" : "Play"; }
 const muteButton = $("mute");
 function listen(on) {
-  sound.turn(on);
+  if (on && !playing) play(true);
+  sound.turn(on, () => playing ? time : -1);
   muteButton.textContent = on ? "Mute" : "Unmute";
   if (on) guest.wake();
-  if (on && !playing) play(true);
 }
 muteButton.onclick = () => listen(!sound.on);
 hint.onclick = () => listen(true);
@@ -567,24 +542,26 @@ addEventListener("keydown", e => {
 play(playing);
 
 function tick(ms) {
-  const dt = Math.min(0.05, (ms - last) / 1000 || 0.016);
-  // a slow phone gets fewer pixels, not fewer flowers
-  if (ms - last < 250) { slow += ms - last; count++; }
-  if (count === 50) {
-    if (slow / count > 27 && quality > 0.45) quality *= 0.82;
+  const real = Math.min(0.25, (ms - last) / 1000 || 0.016), dt = Math.min(0.05, real);
+  // a slow phone gets fewer pixels, not fewer flowers, and gets them quickly
+  if (ms - last < 1000) { slow += ms - last; count++; }
+  if (count >= 30 || slow > 700) {
+    const each = slow / count, flying = guest.age >= 0 && guest.age < 6;
+    if (each > (flying ? 28 : 21) && quality > 0.45) quality = Math.max(0.45, quality * clamp(Math.sqrt(18 / each), 0.6, 0.92));
     slow = count = 0;
   }
   if (guest.age >= 0) guest.age += dt;
   last = ms;
-  if (playing) { time = (time + dt) % LOOP; clock += dt; }
-  time = sound.lead(time, playing);
+  const step = sound.lead(time, sound.on ? real : dt, playing);
+  if (playing) { time = (time + step + LOOP) % LOOP; clock += dt; }
   if (!held && playing) { const ease = Math.exp(-dt * 0.35); dragX *= ease; dragY *= ease; zoom = zoom ** ease; }
   frame(time, clock, dt);
   read(time);
   requestAnimationFrame(tick);
 }
+for (const t of [9, 5]) frame(t, 0, 1);       // meet every brush once before the film starts
 canvas.addEventListener("webglcontextlost", e => e.preventDefault());
 canvas.addEventListener("webglcontextrestored", () => location.reload());
-sound.prepare({ wind: windAt, storm: stormAt, strikes: STRIKES }).catch(() => { muteButton.hidden = hint.hidden = true; });
+sound.ready.catch(() => { muteButton.hidden = hint.hidden = true; });
 window.lily = { seek(t) { sound.cue(); time = t % LOOP; clock = t; play(false); frame(time, clock, 1); read(time); } };
 requestAnimationFrame(tick);

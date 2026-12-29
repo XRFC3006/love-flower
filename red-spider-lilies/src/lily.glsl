@@ -13,12 +13,21 @@ const vec3 UP = vec3(0.0, 1.0, 0.0);
 
 // The guest is the butterfly that used to be a button.
 uniform vec3 guestFrom, guestRight, guestUp;   // where the button was, facing you
-uniform float guestAge, guestSize;             // seconds since it took off (-1: still a button)
+uniform float guestAge, guestSize;             // seconds since take-off (below 0: not yet)
+uniform float guestForm;                       // seconds since the tap (below 0: still a button)
 const float FLIGHT = 4.6;
 float eased(float a) { a = clamp(a / FLIGHT, 0.0, 1.0); return a * a * a * (a * (a * 6.0 - 15.0) + 10.0); }
 vec3 orbit(vec4 r, float when) {
   float a = when * (0.32 + 0.2 * r.x) + r.y * 6.283;
   return vec3(sin(a) * (0.9 + 2.0 * r.z), 1.75 + 0.5 * r.w + 0.22 * sin(a * 3.1), cos(a * 1.3) * 1.1 - 0.9);
+}
+float wings(vec2 p) {                          // below 0 is inside
+  return min(length((p - vec2(0.50, 0.38)) * vec2(1.0, 1.55)), length((p - vec2(0.32, -0.40)) * vec2(1.35, 1.1)) + 0.03) - 0.52;
+}
+float guestEdge(vec2 p) {                      // a button's edge melts, with a soft spring, into two wings
+  float k = clamp((guestForm - 0.06) / 1.25, 0.0, 1.0);
+  float form = 1.0 - exp(-5.0 * k) * cos(5.2 * k) * (1.0 - k);
+  return mix(length(max(vec2(p.x - 1.0, abs(p.y)), 0.0)) - 0.478, wings(p), form);
 }
 const vec4 GUEST = vec4(0.35, 0.52, 0.08, 0.55);
 vec3 guestPath(float age) {                    // one long curl, out of the glass and into the field
@@ -278,8 +287,8 @@ layout(location=0) in vec2 aP;
 out vec2 vXy;
 void main() { vXy = aP * 0.5 + 0.5; gl_Position = vec4(aP, 0.0, 1.0); }
 
-// === sky.frag
-// The clouds and the moon are typed onto the night, one letter at a time.
+// === clouds.frag
+// The clouds and the moon, worked out once for each letter of the sky.
 uniform vec2 size;
 uniform float cell;
 uniform vec3 right, upward, ahead, moon;
@@ -297,9 +306,8 @@ float noise(vec2 p) {
 }
 float fbm(vec2 p) { return 0.55 * noise(p) + 0.29 * noise(p * 2.03 + 7.1) + 0.16 * noise(p * 4.1 + 3.7); }
 void main() {
-  vec2 px = vXy * size;
-  vec2 g = vec2(cell * 0.55, cell);
-  vec2 q = ((floor(px / g) + 0.5) * g / size * 2.0 - 1.0) * vec2(size.x / size.y, 1.0) * tanY;
+  vec2 q = (floor(gl_FragCoord.xy) + 0.5) * vec2(cell * 0.55, cell) / size * 2.0 - 1.0;
+  q = q * vec2(size.x / size.y, 1.0) * tanY;
   vec3 ray = normalize(ahead + q.x * right + q.y * upward);
   vec2 d = vec2(atan(ray.x, -ray.z), ray.y) * 3.6;
   float slow = clock * 0.035;
@@ -321,9 +329,23 @@ void main() {
 
   float near_ = exp(-max(0.0, -ray.y + 0.02) * 9.0);
   c += flash * vec3(0.32, 0.42, 0.62) * (0.35 + cloud);
-  float shift = hash(vec2(floor(px.y / cell), 3.0));            // no two lines start alike
+  frag = vec4(sqrt(clamp(c * near_ * 0.5, 0.0, 1.0)), 1.0);
+}
+
+// === sky.frag
+// Then the night is typed out, one letter at a time.
+uniform sampler2D clouds;
+uniform vec2 size, grid;
+uniform float cell;
+in vec2 vXy;
+out vec4 frag;
+float hash(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
+void main() {
+  vec2 px = vXy * size;
+  vec3 c = texture(clouds, (floor(px / vec2(cell * 0.55, cell)) + 0.5) / grid).rgb;
+  float shift = hash(floor(px.y / cell) + 3.0);                // no two lines start alike
   vec2 t = texture(words, vec2(px.x / cell / 64.0 + shift, -px.y / cell / 32.0), -0.3).rg;
-  frag = vec4((c * (0.10 + 1.25 * t.r)) * near_, aperture * 0.55);
+  frag = vec4(c * c * 2.0 * (0.10 + 1.25 * t.r), aperture * 0.55);
 }
 
 // === spark.vert
@@ -400,9 +422,10 @@ void main() { frag = vec4(vec3(0.88, 0.92, 1.0) * glow, 0.0); }
 layout(location=0) in vec2 aP;
 layout(location=1) in vec4 aR;
 uniform float calm;
+uniform int solo;                    // 1 while drawing the guest
 out vec2 vW; out vec2 vUv; out vec3 vPos; out float vNear;
 void main() {
-  bool guest = gl_InstanceID == 0;
+  bool guest = solo == 1;
   vec4 r = guest ? GUEST : aR;
   float a = clock * (0.32 + 0.2 * r.x) + r.y * 6.283;
   vec3 c = orbit(r, clock);
@@ -410,8 +433,10 @@ void main() {
   vec3 side = normalize(cross(go, UP)), top = cross(side, go);
   float flap = 0.35 + 0.95 * sin(clock * (11.0 + 4.0 * r.x) + r.y * 40.0);
   float w = 0.105 * calm;
+  vec2 q = vec2(aP.x, aP.y * 2.0 - 1.0);
   vNear = 1.0;
   if (guest) {
+    q *= vec2(2.0, 1.55);                                    // room for the button and its glow
     float e = eased(guestAge), turn = smoothstep(0.02, 0.55, e);
     c = guestPath(guestAge);
     vec3 ahead_ = guestPath(guestAge + 0.05) - c;
@@ -419,30 +444,50 @@ void main() {
     side = normalize(mix(guestRight, normalize(cross(way, UP) + 1e-4), turn));
     side = normalize(side - way * dot(side, way));
     go = way; top = cross(side, go);
-    float t = max(guestAge, 0.0), own = 0.62 * (1.0 - cos(t * 5.0 + 0.55 * min(t * t, 16.0)));   // slow, then quick
+    float t = max(guestAge + 0.45, 0.0), own = 0.60 * (1.0 - cos(t * 4.6 + 0.55 * min(t * t, 16.0)));   // slow, then quick
     flap = mix(own, flap, smoothstep(0.75, 1.0, e));
-    w = guestAge < 0.0 ? 0.0 : mix(guestSize, 0.105 * mix(1.0, calm, smoothstep(0.92, 1.0, e)), e);
+    w = mix(guestSize, 0.105 * mix(1.0, calm, smoothstep(0.92, 1.0, e)), e);
     vNear = smoothstep(0.1, 0.8, e);
   }
-  vec3 wing = side * sign(aP.x) * cos(flap) + top * sin(flap);
-  vec3 p = c + (wing * abs(aP.x) + go * (aP.y * 2.0 - 1.0)) * w;
-  vW = vec2(abs(aP.x), aP.y * 2.0 - 1.0);
-  vUv = vec2(r.x * 3.0 + aP.x * 0.105 / 0.022 / 64.0, (floor(r.y * 32.0) - aP.y * 2.0 * 0.105 / 0.022) / 32.0);
+  vec3 wing = side * sign(q.x) * cos(flap) + top * sin(flap);
+  vec3 p = c + (wing * abs(q.x) + go * q.y) * w;
+  vW = vec2(abs(q.x), q.y);
+  vUv = vec2(r.x * 3.0 + q.x * 0.105 / 0.022 / 64.0, (floor(r.y * 32.0) + 0.5 - q.y * 0.105 / 0.022) / 32.0);
   vPos = p;
   gl_Position = VP * vec4(p, 1.0);
 }
 
 // === moth.frag
+uniform int solo;
 in vec2 vW; in vec2 vUv; in vec3 vPos; in float vNear;
 out vec4 frag;
 void main() {
-  float fore = length((vW - vec2(0.50, 0.38)) * vec2(1.0, 1.55) * mat2(0.86, -0.5, 0.5, 0.86));
-  float hind = length((vW - vec2(0.32, -0.40)) * vec2(1.35, 1.1));
-  float d = min(fore, hind + 0.03);
-  if (d > 0.52 || vW.x < 0.015) discard;
   vec2 t = ink(vUv);
-  vec3 c = vec3(1.0, 0.70, 0.20) * mix(1.0, 0.30, smoothstep(0.38, 0.52, d));
-  frag = vec4(haze(c * (0.28 + 0.95 * t.r) * mix(1.25, 1.0, vNear), vPos), blurOf(vPos) * vNear);
+  float d = wings(vW);
+  vec3 gold = vec3(1.0, 0.70, 0.20) * mix(1.0, 0.30, smoothstep(-0.14, 0.0, d)) * (0.28 + 0.95 * t.r);
+  if (solo == 0) {
+    if (d > 0.0 || vW.x < 0.015) discard;
+    frag = vec4(haze(gold, vPos), blurOf(vPos));
+    return;
+  }
+  d = guestEdge(vW);
+  float soft = max(fwidth(d), 0.004), body = smoothstep(soft, -soft, d);
+  float warm = smoothstep(0.10, 0.75, guestForm);
+  vec3 dark = vec3(0.055, 0.006, 0.013) + vec3(0.55, 0.05, 0.05) * smoothstep(-0.07, 0.0, d);
+  vec3 c = mix(dark, gold * mix(1.25, 1.0, vNear), warm);
+  float halo = exp(-max(d, 0.0) * 6.5) * smoothstep(1.0, 0.72, max(vW.x / 2.0, abs(vW.y) / 1.55));
+  float glow = (0.10 + 0.55 * warm * exp(-max(0.0, guestForm - 0.75) * 0.9)) * (1.0 - vNear);
+  c = c * body + vec3(1.0, 0.55, 0.18) * halo * glow * (1.0 - body);
+  frag = vec4(haze(c, vPos), body);
+}
+
+// === mothfocus.frag
+// Second pass for the guest: only says "keep this part sharp".
+in vec2 vW; in vec3 vPos; in float vNear;
+out vec4 frag;
+void main() {
+  if (guestEdge(vW) > 0.0) discard;
+  frag = vec4(0.0, 0.0, 0.0, blurOf(vPos) * vNear);
 }
 
 // === blur.frag
